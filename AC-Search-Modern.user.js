@@ -6,7 +6,7 @@
 // @license    GPL-3.0-only
 // @create     2015-11-25
 // @run-at     document-end
-// @version  2.6.1
+// @version  2.6.2
 // @homepageURL https://github.com/LuQiRay/UserScripts
 // @supportURL  https://github.com/LuQiRay/UserScripts/issues
 // @downloadURL  https://raw.githubusercontent.com/LuQiRay/UserScripts/main/AC-Search-Modern.user.js
@@ -517,6 +517,7 @@
   }
   // V2.4: local release notes. No startup requests or update popups.
   const AC_RELEASES = [
+  ["2.6.2", "百度简洁首页广告净化", ["屏蔽百度首页新增 guide-bub 推广浮层，兼容动态类名后缀，沿用首页净化开关。"]],
   ["2.6.1", "切换栏全量内嵌 SVG 图标", ["29 个服务入口全部使用本地 SVG（含部分简化文字标识），不再请求第三方 favicon，不等待图片网络加载。", "保留现有分类、快捷工具、深色模式及净化规则。"]],
   ["2.6.0", "版本升级", ["版本号升级至 2.6.0；本次仅更新版本标识，现有功能、净化规则与配置保持不变。"]],
   ["2.5.10", "修复侧边栏初始化故障", ["修复快捷工具图标初始化时引用尚未声明的 tools 变量，导致 bindSearchSwitcher 中断、侧边栏整体不显示的问题。", "调整初始化顺序：先获取快捷工具容器，再统一注入操作图标；保留 V2.5.9 的品牌图标和工具图标。"]],
@@ -3506,6 +3507,7 @@ button.ac-modern-reveal[hidden]{display:none!important;}
       CONST.curConfig.desktopBaiduHideFeed !== false;
     if (homeEnabled && !document.querySelector('style.AC-BaiduHomeClean')) {
       MyApi.addStyle(`html body[data-ac-baidu-home-clean] #head > #s_wrap {display:none!important;}
+html body[data-ac-baidu-home-clean] [class*="panel-sample_"][class*="panel_"][class*="guide-bub_"] {display:none!important;}
 html body[data-ac-baidu-home-clean] #chat-textarea::placeholder {color:transparent!important;opacity:0!important;}`, 'AC-BaiduHomeClean');
     }
     if (body.hasAttribute('data-ac-baidu-home-clean') !== homeEnabled) body.toggleAttribute('data-ac-baidu-home-clean',homeEnabled);
@@ -4119,6 +4121,7 @@ body[data-ac-desktop-center="baidu"][data-ac-center-sidebar="1"] #content_right{
     };
     function cleanup(n){if(managedCards.has(n)){if(!managedAds.has(n))restore(n);managedCards.delete(n);}const d=mobileCardData.get(n);d?.heading?.removeAttribute('data-ac-mobile-heading');n.removeAttribute('data-ac-mobile-card');n.removeAttribute('data-ac-modern-result');n.removeAttribute('data-ac-modern-blocked');n.querySelectorAll('.ac-modern-block,.ac-modern-reveal,.ac-mobile-index,.ac-mobile-favicon').forEach(x=>x.remove());mobileCardData.delete(n);}
     const style= `
+body[data-ac-mobile-baidu-home-clean] [class*="panel-sample_"][class*="panel_"][class*="guide-bub_"],
 body[data-ac-mobile-baidu-home-clean] #wise-index-feed,
 body[data-ac-mobile-baidu-home-clean] #index-card > .result-molecule:has(> #wise-index-feed),
 body[data-ac-mobile-baidu-home-clean] #userinfo-wrap [m-name="__result_module_bubble/wise/static/index.san"],
