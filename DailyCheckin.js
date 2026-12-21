@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         每日签到集合 · 陆柒
 // @namespace    Luqi.DailyCheckin
-// @version      1.4.4
+// @version      1.4.5
 // @description  WorkBuddy、V2EX、WPS 灵犀、恩山论坛、吾爱破解、网易云音乐、卡饭论坛自动签到集合，统一登录诊断与通知
 // @author       陆柒（集合整合）；WorkBuddy 原作者 kfcsiko；WPS 灵犀原作者 tfsn20 (MIT)
 // @crontab      * 8-23 once * *
@@ -115,7 +115,7 @@ Config:
         default: ""
     FeishuStyle:
         title: 飞书消息样式
-        description: 卡片按平台分区展示；如机器人不接受卡片，可改为纯文本。
+        description: 卡片为紧凑单列布局，每站一行；纯文本也使用同一简洁格式。
         type: select
         default: 卡片
         values: [卡片, 纯文本]
@@ -242,18 +242,53 @@ function pushToWeWork(title, content) {
 function beijingTime() {
   return new Date(Date.now()+8*3600000).toISOString().slice(0,19).replace("T"," ") + "（北京时间）";
 }
+// 飞书仅压缩展示，不修改签到结果、历史记录或其他通知渠道。
+const FEISHU_STATE = {success:"✅",already:"☑️",ready:"🟢",login:"🔑",blocked:"⚠️",failed:"❌",disabled:"⏸",skipped:"—"};
+const FEISHU_STATUS = {already:"已签到",ready:"登录有效",login:"需登录",blocked:"受限",failed:"失败",disabled:"已关闭",skipped:"未选择"};
+function feishuRow(row, test = false) {
+  const state = row.state;
+  const redundant = {
+    success:/^(?:签到成功|领取成功|领取已确认|签到成功，已通过论坛主页状态复查确认|已通过签到页面复查确认完成|网站返回签到成功标记|网页端与移动端签到流程已执行)$/,
+    already:/^(?:今日已签到|今日已领取|服务端提示已领取|服务端提示今日已签到|今日已完成签到|登录有效；今日已签到)$/,
+    ready:/^(?:登录有效|登录状态有效)$/,
+    login:/^(?:请重新登录|登录未通过)$/,
+    disabled:/^未执行$/,skipped:/^本轮未选择$/
+  };
+  const parts = String(row.message || "").split(/\r?\n/).map(line=>{
+    let value=line.replace(/\s+/g," ").trim();
+    if(test)value=value.replace(/（模拟）/g,"");
+    return value;
+  }).filter(Boolean).filter(line=>!redundant[state]?.test(line)).map(line=>line
+    .replace(/^本次奖励：(?=\+|\d)/,"")
+    .replace(/^本次奖励：/,"奖励：")
+    .replace(/^连续签到：/,"连签 ")
+    .replace(/^剩余积分：/,"余额 ")
+    .replace(/^(?:领取后余额|当前余额)：/,"余额 ")
+    .replace(/^当前算力余额：/,"算力余额 ")
+    .replace(/^当前经验：/,"当前经验 ")
+    .replace(/^吾爱破解主页触发 JavaScript\/WAF 验证或访问限制，请在正常浏览器完成验证后重试。$/,"WAF 验证，请在网页完成后重试")
+    .replace(/^恩山签到页访问受限（HTTP (\d+)），请在正常浏览器打开签到页并完成网站要求的验证，再运行脚本。若仍受限，请直接在网页签到。$/,"HTTP $1，网页验证；仍受限请手动签到")
+    .replace(/(\d+(?:\.\d+)?) 金币 · (\d+(?:\.\d+)?) 银币 · (\d+(?:\.\d+)?) 铜币/g,"$1金 $2银 $3铜")
+    .replace(/^(网页端|移动端)：签到成功，经验 \+(\d+(?:\.\d+)?)$/,"$1 +$2经验")
+    .replace(/^(网页端|移动端)：今日已签到$/,"$1已签")
+  );
+  // 站点响应可能包含未知内容：保留原文，不截断奖励、余额或失败原因。
+  const detail=[FEISHU_STATUS[state],...parts].filter(Boolean).join(" · ");
+  return (FEISHU_STATE[state] || "•")+" "+row.name+(detail?"｜"+detail:state==="success"?"｜成功":"");
+}
+function feishuCompact(content, meta) {
+  const time = (meta?.time || beijingTime()).replace("（北京时间）","")+" 北京时间";
+  if (!Array.isArray(meta?.rows) || !meta.rows.length) return String(content || "").trim();
+  return [
+    meta.summary || "",
+    ...meta.rows.map(row=>feishuRow(row,meta.test===true)),
+    time
+  ].filter(Boolean).join("\n");
+}
 function feishuCard(title, content, meta) {
-  const div = text => ({tag:"div",text:{tag:"plain_text",content:String(text)}});
-  const rows = meta && Array.isArray(meta.rows) ? meta.rows : [];
-  const elements = [div(meta?.summary || content)];
-  for (const row of rows) {
-    elements.push({tag:"hr"});
-    // 分平台标题与字段，状态用文字而非仅颜色区分。
-    elements.push({tag:"div",text:{tag:"lark_md",content:`**${STATE_LABEL[row.state] || row.state} · ${row.name}**`}});
-    elements.push(div(row.message));
-  }
-  elements.push({tag:"hr"},div("执行时间：" + (meta?.time || beijingTime()) + "\nLuQI · v1.4.4"));
-  return {msg_type:"interactive",card:{config:{wide_screen_mode:true},header:{template:meta?.failed ? "orange" : meta?.test || meta?.diagnostic ? "blue" : "green",title:{tag:"plain_text",content:title}},elements}};
+  const elements=[{tag:"div",text:{tag:"plain_text",content:feishuCompact(content,meta)}}];
+  const template=meta?.test||meta?.diagnostic?"blue":meta?.failed?"orange":"green";
+  return {msg_type:"interactive",card:{config:{wide_screen_mode:true},header:{template,title:{tag:"plain_text",content:title}},elements}};
 }
 
 // 飞书自定义机器人：签名为 HMAC-SHA256(key=timestamp + "\n" + secret, message=空字节)，再 Base64。
@@ -266,7 +301,7 @@ async function pushToFeishu(title, content, meta) {
       log("飞书 Webhook 格式错误，请填写完整的官方机器人地址", "warn");
       return false;
     }
-    const plain = {msg_type:"text",content:{text:`${title}\n${content}`.trim()}};
+    const plain = {msg_type:"text",content:{text:`${title}\n${feishuCompact(content,meta)}`.trim()}};
     const useCard = getConfig("FeishuStyle","卡片",["卡片","纯文本"]) === "卡片";
     const payload = useCard ? feishuCard(title, content, meta) : plain;
     const secret = getConfig("feishu_secret", "").trim();
@@ -1058,10 +1093,10 @@ const MODES=["正常签到","仅检测登录状态","仅执行 WorkBuddy","仅�
 async function main(){
   const rawMode=getConfig("RunMode","正常签到");
   const mode=MODES.includes(rawMode)?rawMode:"仅检测登录状态", diagnostic=mode==="仅检测登录状态";
-  log("v1.4.4 开始执行，模式="+mode);
+  log("v1.4.5 开始执行，模式="+mode);
   if(mode==="仅测试通知"){
-    const preview=[{name:"WorkBuddy",state:"success",message:"领取成功（模拟）\n本次奖励：+100 积分\n连续签到：7 天\n剩余积分：1,280.50 积分"},{name:"V2EX",state:"success",message:"领取成功（模拟）\n本次奖励：+20 铜币\n领取后余额：0 金币 · 12 银币 · 345 铜币"},{name:"WPS 灵犀",state:"login",message:"登录未通过（模拟）"},{name:"恩山论坛",state:"success",message:"签到成功（模拟）\n本次奖励：+5 积分\n连续签到：3 天"},{name:"吾爱破解",state:"success",message:"签到成功（模拟）\n结果以论坛实际响应为准"},{name:"网易云音乐",state:"success",message:"网页端与移动端签到成功（模拟）\n经验奖励以接口实际返回为准"},{name:"卡饭论坛",state:"success",message:"签到成功（模拟）\n本次奖励：+1 经验（模拟）\n当前经验：520（模拟）"}];
-    const summary="样式预览 · 全部为模拟数据，未访问签到接口";
+    const preview=[{name:"WorkBuddy",state:"success",message:"领取成功（模拟）\n本次奖励：+100 积分\n连续签到：7 天\n剩余积分：1,280.50 积分"},{name:"V2EX",state:"success",message:"领取成功（模拟）\n本次奖励：+20 铜币\n领取后余额：0 金币 · 12 银币 · 345 铜币"},{name:"WPS 灵犀",state:"login",message:"请重新登录（模拟）"},{name:"恩山论坛",state:"success",message:"签到成功（模拟）\n本次奖励：+5 积分\n连续签到：3 天"},{name:"吾爱破解",state:"success",message:"签到成功（模拟）"},{name:"网易云音乐",state:"success",message:"网页端与移动端签到流程已执行\n网页端：签到成功，经验 +2\n移动端：签到成功，经验 +3"},{name:"卡饭论坛",state:"success",message:"签到成功（模拟）\n本次奖励：+1 经验（模拟）\n当前经验：520（模拟）"}];
+    const summary="模拟数据 · 未执行签到";
     await notifyWithPush("每日签到集合 · 通知测试",summary+"\n\n"+preview.map(r=>STATE_LABEL[r.state]+" · "+r.name+"\n"+r.message).join("\n\n"),false,true,{rows:preview,summary,time:beijingTime(),test:true});return "notification-test";
   }
   const selected={"仅执行 WorkBuddy":"WorkBuddy","仅执行 V2EX":"V2EX","仅执行 WPS 灵犀":"WPS","仅执行恩山论坛":"Enshan","仅执行吾爱破解":"Wuaipojie","仅执行网易云音乐":"Netease","仅执行卡饭论坛":"Kafan"}[mode];
@@ -1077,7 +1112,7 @@ async function main(){
   const failed=count("failed")+count("login")+count("blocked");
   const summary=(diagnostic?`登录有效 ${count("ready")} · 未通过 ${failed}`:`成功 ${count("success")} · 已签到 ${count("already")} · 失败 ${failed}`)+` · 未执行 ${count("disabled")+count("skipped")}`;
   const time=beijingTime();
-  const text=summary+"\n\n"+rows.map(r=>`${STATE_LABEL[r.state]} · ${r.name}\n${r.message}`).join("\n\n")+"\n\n执行时间："+time+"\nLuQI · v1.4.4";
+  const text=summary+"\n\n"+rows.map(r=>`${STATE_LABEL[r.state]} · ${r.name}\n${r.message}`).join("\n\n")+"\n\n执行时间："+time+"\nLuQI · v1.4.5";
   try{
     const record={at:new Date().toISOString(),mode,rows};
     if(diagnostic){GM_setValue("collection.lastLoginDiagnostic",record);}else{
