@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         每日签到集合 · 陆柒
 // @namespace    Luqi.DailyCheckin
-// @version      1.4.5
-// @description  WorkBuddy、V2EX、WPS 灵犀、恩山论坛、吾爱破解、网易云音乐、卡饭论坛自动签到集合，统一登录诊断与通知
+// @version      1.4.6
+// @description  WorkBuddy、V2EX、WPS 灵犀、恩山论坛、吾爱破解、网易云音乐、卡饭论坛、通信人家园自动签到与每日登录集合，统一登录诊断与通知
 // @author       陆柒（集合整合）；WorkBuddy 原作者 kfcsiko；WPS 灵犀原作者 tfsn20 (MIT)
 // @crontab      * 8-23 once * *
 // @grant        GM_xmlhttpRequest
@@ -24,6 +24,7 @@
 // @connect      52pojie.cn
 // @connect      music.163.com
 // @connect      bbs.kafan.cn
+// @connect      www.txrjy.com
 // ==/UserScript==
 
 /* ==UserConfig==
@@ -33,7 +34,7 @@ Config:
         description: 登录诊断仅查询状态，不领取奖励；单站模式仅执行指定站点；测试完成后请切回正常签到。
         type: select
         default: 正常签到
-        values: [正常签到, 仅检测登录状态, 仅执行 WorkBuddy, 仅执行 V2EX, 仅执行 WPS 灵犀, 仅执行恩山论坛, 仅执行吾爱破解, 仅执行网易云音乐, 仅执行卡饭论坛, 仅测试通知]
+        values: [正常签到, 仅检测登录状态, 仅执行 WorkBuddy, 仅执行 V2EX, 仅执行 WPS 灵犀, 仅执行恩山论坛, 仅执行吾爱破解, 仅执行网易云音乐, 仅执行卡饭论坛, 仅执行通信人家园, 仅测试通知]
     WorkBuddy:
         title: WorkBuddy 签到
         type: select
@@ -82,6 +83,12 @@ Config:
     Kafan:
         title: 卡饭论坛签到
         description: 复用当前浏览器已登录的卡饭论坛会话；只在签到图标显示未签到时提交。
+        type: select
+        default: 开启
+        values: [开启, 关闭]
+    Txrjy:
+        title: 通信人家园每日登录
+        description: 使用当前浏览器已登录的论坛会话，每日访问论坛首页并核验登录状态；不保存账号密码，不领取未经核实的奖励。
         type: select
         default: 开启
         values: [开启, 关闭]
@@ -1078,6 +1085,45 @@ async function checkKafan(diagnostic=false){
   return result("failed","签到请求已发送，但未确认成功"+(message?"\n网站返回："+message.slice(0,180):""));
 }
 
+// 通信人家园：每日访问论坛，确认浏览器已有登录会话；不模拟密码登录或猜测签到接口。
+const TXRJY_HOME = "https://www.txrjy.com/forum.php";
+function txrjyPageState(r){
+  const raw=String(r?.html||"");
+  if([403,429,521].includes(r.status)||isChallenge(r)||/waf_zw_verify|wzws_sid|请开启JavaScript|请完成(?:人机|安全|滑动)验证|访问过于频繁/i.test(raw))return "blocked";
+  if(r.status===401)return "login";
+  if(r.status<200||r.status>=300)return "failed";
+  let target;
+  try{target=new URL(r.finalUrl);if(target.origin!==new URL(TXRJY_HOME).origin)return "unknown";}catch(_){return "unknown";}
+  if(/\/member\.php$/i.test(target.pathname)&&target.searchParams.get("mod")==="logging"&&target.searchParams.get("action")==="login")return "login";
+  // Discuz 已登录页面的正向标记：非零 discuz_uid 或同站退出链接。
+  // 不将帖子中的用户名或普通 HTTP 200 当成已登录。
+  const uid=raw.match(/\b(?:var\s+)?discuz_uid\s*=\s*["']?(\d+)["']?\s*[,;]/i);
+  if(uid)return Number(uid[1])>0?"ready":"login";
+  for(const tag of raw.match(/<a\b[^>]*>/gi)||[]){
+    const href=htmlAttr(tag,"href");
+    if(!href)continue;
+    try{const link=new URL(href,TXRJY_HOME);
+      if(link.origin===new URL(TXRJY_HOME).origin&&/\/member\.php$/i.test(link.pathname)&&link.searchParams.get("mod")==="logging"&&link.searchParams.get("action")==="logout")return "ready";
+    }catch(_){}
+  }
+  const visible=wuaipojieText(raw);
+  if(/请\s*登录\s*后使用快捷导航|请先登录后才能继续浏览|您尚未登录|您所在的用户组\s*[（(]游客[）)]/.test(visible))return "login";
+  if((raw.match(/<a\b[^>]*>/gi)||[]).some(tag=>{
+    try{const link=new URL(htmlAttr(tag,"href"),TXRJY_HOME);return link.origin===new URL(TXRJY_HOME).origin&&/\/member\.php$/i.test(link.pathname)&&link.searchParams.get("mod")==="logging"&&link.searchParams.get("action")==="login";}catch(_){return false;}
+  }))return "login";
+  return "unknown";
+}
+async function checkTxrjy(diagnostic=false){
+  const r=await safeRequest("通信人家园 "+(diagnostic?"登录诊断":"每日访问"),{method:"GET",url:TXRJY_HOME,timeout:20000,
+    headers:{Accept:"text/html,application/xhtml+xml",Referer:TXRJY_HOME,"Cache-Control":"no-cache"}});
+  const state=txrjyPageState(r);
+  if(state==="ready")return result(diagnostic?"ready":"success",diagnostic?"登录状态有效":"每日登录访问成功");
+  if(state==="login")return result("login","请先在当前浏览器登录 "+TXRJY_HOME);
+  if(state==="blocked")return result("blocked","通信人家园访问受限，请在正常网页完成验证后重试");
+  if(state==="failed")return result("failed","通信人家园访问失败：HTTP "+r.status+(r.error?"，"+r.error:""));
+  return result("failed","已访问论坛，但未识别到有效登录标记；请检查网页登录状态");
+}
+
 // ===== 新增站点只需添加配置、授权域名及注册项 =====
 const TASKS = [
   {id:"WorkBuddy", name:"WorkBuddy", run:checkWorkBuddy},
@@ -1087,19 +1133,20 @@ const TASKS = [
   {id:"Wuaipojie", name:"吾爱破解", run:checkWuaipojie},
   {id:"Netease", name:"网易云音乐", run:checkNetease},
   {id:"Kafan", name:"卡饭论坛", run:checkKafan},
+  {id:"Txrjy", name:"通信人家园", run:checkTxrjy},
 ];
 const STATE_LABEL = {success:"✅ 成功",already:"☑️ 已签到",ready:"✅ 登录有效",login:"🔑 登录未通过",blocked:"⚠️ 访问受限",failed:"❌ 失败",disabled:"⏸ 已关闭",skipped:"— 未选择"};
-const MODES=["正常签到","仅检测登录状态","仅执行 WorkBuddy","仅执行 V2EX","仅执行 WPS 灵犀","仅执行恩山论坛","仅执行吾爱破解","仅执行网易云音乐","仅执行卡饭论坛","仅测试通知"];
+const MODES=["正常签到","仅检测登录状态","仅执行 WorkBuddy","仅执行 V2EX","仅执行 WPS 灵犀","仅执行恩山论坛","仅执行吾爱破解","仅执行网易云音乐","仅执行卡饭论坛","仅执行通信人家园","仅测试通知"];
 async function main(){
   const rawMode=getConfig("RunMode","正常签到");
   const mode=MODES.includes(rawMode)?rawMode:"仅检测登录状态", diagnostic=mode==="仅检测登录状态";
-  log("v1.4.5 开始执行，模式="+mode);
+  log("v1.4.6 开始执行，模式="+mode);
   if(mode==="仅测试通知"){
-    const preview=[{name:"WorkBuddy",state:"success",message:"领取成功（模拟）\n本次奖励：+100 积分\n连续签到：7 天\n剩余积分：1,280.50 积分"},{name:"V2EX",state:"success",message:"领取成功（模拟）\n本次奖励：+20 铜币\n领取后余额：0 金币 · 12 银币 · 345 铜币"},{name:"WPS 灵犀",state:"login",message:"请重新登录（模拟）"},{name:"恩山论坛",state:"success",message:"签到成功（模拟）\n本次奖励：+5 积分\n连续签到：3 天"},{name:"吾爱破解",state:"success",message:"签到成功（模拟）"},{name:"网易云音乐",state:"success",message:"网页端与移动端签到流程已执行\n网页端：签到成功，经验 +2\n移动端：签到成功，经验 +3"},{name:"卡饭论坛",state:"success",message:"签到成功（模拟）\n本次奖励：+1 经验（模拟）\n当前经验：520（模拟）"}];
+    const preview=[{name:"WorkBuddy",state:"success",message:"领取成功（模拟）\n本次奖励：+100 积分\n连续签到：7 天\n剩余积分：1,280.50 积分"},{name:"V2EX",state:"success",message:"领取成功（模拟）\n本次奖励：+20 铜币\n领取后余额：0 金币 · 12 银币 · 345 铜币"},{name:"WPS 灵犀",state:"login",message:"请重新登录（模拟）"},{name:"恩山论坛",state:"success",message:"签到成功（模拟）\n本次奖励：+5 积分\n连续签到：3 天"},{name:"吾爱破解",state:"success",message:"签到成功（模拟）"},{name:"网易云音乐",state:"success",message:"网页端与移动端签到流程已执行\n网页端：签到成功，经验 +2\n移动端：签到成功，经验 +3"},{name:"卡饭论坛",state:"success",message:"签到成功（模拟）\n本次奖励：+1 经验（模拟）\n当前经验：520（模拟）"},{name:"通信人家园",state:"success",message:"每日登录访问成功（模拟）"}];
     const summary="模拟数据 · 未执行签到";
     await notifyWithPush("每日签到集合 · 通知测试",summary+"\n\n"+preview.map(r=>STATE_LABEL[r.state]+" · "+r.name+"\n"+r.message).join("\n\n"),false,true,{rows:preview,summary,time:beijingTime(),test:true});return "notification-test";
   }
-  const selected={"仅执行 WorkBuddy":"WorkBuddy","仅执行 V2EX":"V2EX","仅执行 WPS 灵犀":"WPS","仅执行恩山论坛":"Enshan","仅执行吾爱破解":"Wuaipojie","仅执行网易云音乐":"Netease","仅执行卡饭论坛":"Kafan"}[mode];
+  const selected={"仅执行 WorkBuddy":"WorkBuddy","仅执行 V2EX":"V2EX","仅执行 WPS 灵犀":"WPS","仅执行恩山论坛":"Enshan","仅执行吾爱破解":"Wuaipojie","仅执行网易云音乐":"Netease","仅执行卡饭论坛":"Kafan","仅执行通信人家园":"Txrjy"}[mode];
   const rows=[];
   for(const task of TASKS){
     let r;
@@ -1112,7 +1159,7 @@ async function main(){
   const failed=count("failed")+count("login")+count("blocked");
   const summary=(diagnostic?`登录有效 ${count("ready")} · 未通过 ${failed}`:`成功 ${count("success")} · 已签到 ${count("already")} · 失败 ${failed}`)+` · 未执行 ${count("disabled")+count("skipped")}`;
   const time=beijingTime();
-  const text=summary+"\n\n"+rows.map(r=>`${STATE_LABEL[r.state]} · ${r.name}\n${r.message}`).join("\n\n")+"\n\n执行时间："+time+"\nLuQI · v1.4.5";
+  const text=summary+"\n\n"+rows.map(r=>`${STATE_LABEL[r.state]} · ${r.name}\n${r.message}`).join("\n\n")+"\n\n执行时间："+time+"\nLuQI · v1.4.6";
   try{
     const record={at:new Date().toISOString(),mode,rows};
     if(diagnostic){GM_setValue("collection.lastLoginDiagnostic",record);}else{
