@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         每日签到集合 · 陆柒
 // @namespace    Luqi.DailyCheckin
-// @version      1.4.8
+// @version      1.4.9
 // @description  WorkBuddy、V2EX、WPS 灵犀、恩山论坛、吾爱破解、网易云音乐、卡饭论坛、通信人家园、看雪论坛自动签到与每日登录集合，统一登录诊断与通知
 // @author       陆柒（集合整合）；WorkBuddy 原作者 kfcsiko；WPS 灵犀原作者 tfsn20 (MIT)
-// @crontab      * 8-23 once * *
+// @crontab      0 8 * * *
 // @grant        GM_xmlhttpRequest
 // @grant        GM_notification
 // @grant        GM_log
@@ -1255,7 +1255,7 @@ const MODES=["正常签到","仅检测登录状态","仅执行 WorkBuddy","仅�
 async function main(){
   const rawMode=getConfig("RunMode","正常签到");
   const mode=MODES.includes(rawMode)?rawMode:"仅检测登录状态", diagnostic=mode==="仅检测登录状态";
-  log("v1.4.8 开始执行，模式="+mode);
+  log("v1.4.9 开始执行，模式="+mode);
   if(mode==="仅测试通知"){
     const preview=[{name:"WorkBuddy",state:"success",message:"领取成功（模拟）\n本次奖励：+100 积分\n连续签到：7 天\n剩余积分：1,280.50 积分"},{name:"V2EX",state:"success",message:"领取成功（模拟）\n本次奖励：+20 铜币\n领取后余额：0 金币 · 12 银币 · 345 铜币"},{name:"WPS 灵犀",state:"login",message:"请重新登录（模拟）"},{name:"恩山论坛",state:"success",message:"签到成功（模拟）\n本次奖励：+5 积分\n连续签到：3 天"},{name:"吾爱破解",state:"success",message:"签到成功（模拟）"},{name:"网易云音乐",state:"success",message:"网页端与移动端签到流程已执行\n网页端：签到成功，经验 +2\n移动端：签到成功，经验 +3"},{name:"卡饭论坛",state:"success",message:"签到成功（模拟）\n本次奖励：+1 经验（模拟）\n当前经验：520（模拟）"},{name:"通信人家园",state:"success",message:"每日登录访问成功（模拟）"},{name:"看雪论坛",state:"success",message:"签到成功（模拟）\n本次奖励：+3 雪币（模拟）"}];
     const summary="模拟数据 · 未执行签到";
@@ -1274,7 +1274,7 @@ async function main(){
   const failed=count("failed")+count("login")+count("blocked");
   const summary=(diagnostic?`登录有效 ${count("ready")} · 未通过 ${failed}`:`成功 ${count("success")} · 已签到 ${count("already")} · 失败 ${failed}`)+` · 未执行 ${count("disabled")+count("skipped")}`;
   const time=beijingTime();
-  const text=summary+"\n\n"+rows.map(r=>`${STATE_LABEL[r.state]} · ${r.name}\n${r.message}`).join("\n\n")+"\n\n执行时间："+time+"\nLuQI · v1.4.8";
+  const text=summary+"\n\n"+rows.map(r=>`${STATE_LABEL[r.state]} · ${r.name}\n${r.message}`).join("\n\n")+"\n\n执行时间："+time+"\nLuQI · v1.4.9";
   try{
     const record={at:new Date().toISOString(),mode,rows};
     if(diagnostic){GM_setValue("collection.lastLoginDiagnostic",record);}else{
