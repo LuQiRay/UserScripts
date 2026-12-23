@@ -1,5 +1,6 @@
 import { createSnapshot } from '../shared/bookmark-model.js';
 import { BaiduClient } from '../providers/baidu-client.js';
+import { OneDriveClient } from '../providers/onedrive-client.js';
 import { sendFeishu,nativeFeishuTransport } from '../shared/feishu.js';
 import { syncSettings } from '../shared/settings-sync.js';
 import { syncCollaborative, readCollaborativeProvider } from '../shared/collaborative-sync.js';
@@ -24,11 +25,12 @@ function getChrome() {
 }
 
 export async function getConfig(){return (await getChrome().storage.local.get('unified:bdconfig'))['unified:bdconfig']??null;}
-export async function saveConfig(){throw new Error('请在插件设置中授权百度网盘');}
+export async function saveConfig(){throw new Error('请在插件设置中授权同步服务');}
 async function getPassphrase(){return (await getChrome().storage.local.get('unified:bdpass'))['unified:bdpass']??null;}
 export async function unlock(){throw new Error('请在插件设置中输入密码');}
 export async function lock(){await getChrome().storage.local.remove('unified:bdpass');return {unlocked:false};}
-function createClient(config){return new BaiduClient(config,(url,options)=>fetch(url,{...options,credentials:'omit'}),async c=>getChrome().storage.local.set({'unified:bdconfig':c}));}
+function createClient(config,filename='bookmarks.enc.json'){const nativeFetch=(url,options)=>fetch(url,{...options,credentials:'omit',...(config.provider==='onedrive'?{redirect:'error',signal:AbortSignal.timeout(30000)}:{})});const onToken=async c=>{const current=await getConfig();if(current?.uid===c.uid&&current?.clientId===c.clientId)await getChrome().storage.local.set({'unified:bdconfig':c});};return config.provider==='onedrive'?new OneDriveClient(config,nativeFetch,onToken,filename):new BaiduClient(config,nativeFetch,onToken,filename);}
+const providerLabel=c=>c?.provider==='onedrive'?'OneDrive':'百度网盘';
 const identity=c=>JSON.stringify([c.uid,c.clientId,c.dir]);
 async function fingerprint(){const t=await getChrome().bookmarks.getTree();const stable=n=>[String(n.id),n.title,n.url??null,(n.children??[]).map(stable)];return JSON.stringify(t.map(stable));}
 
@@ -55,14 +57,14 @@ async function saveBaseline(document, passphrase) {
   await getChrome().storage.local.set({ [BASELINE_KEY]: envelope });
 }
 
-function createProviders(config){return [{id:'baidu',label:'百度网盘',client:createClient(config)}];}
+function createProviders(config){return [{id:config.provider==='onedrive'?'onedrive':'baidu',label:providerLabel(config),client:createClient(config)}];}
 
 export async function verifyICloudConfig() {
   const result = await new ICloudDriveClient().verifyPrivateRepository();
   return { ok: true, directory: result.directory, filename: result.filename };
 }
 
-export async function verifyGitHubConfig(){const config=await getConfig();if(!config)throw new Error('请先授权百度网盘');return createClient(config).verifyPrivateRepository();}
+export async function verifyGitHubConfig(){const config=await getConfig();if(!config)throw new Error('请先授权同步服务');return createClient(config).verifyPrivateRepository();}
 
 export async function getStatus() {
   const chromeApi = getChrome();
@@ -76,7 +78,7 @@ export async function getStatus() {
     githubEnabled: false,
     unlocked: Boolean(passphrase),
     pending: Boolean(stored[PENDING_KEY]),
-    repository: config?.uid?'百度网盘':null,
+    repository: config?.uid?providerLabel(config):null,
     icloudEnabled: false,
     syncMode: 'collaborative-v2',
   };
@@ -101,7 +103,7 @@ export async function shouldSuppressBookmarkEvents() {
   return Number(stored[SUPPRESS_UNTIL_KEY] ?? 0) > Date.now();
 }
 
-async function syncCloudSettings(config,pass){const storage=getChrome().storage.local;const read=async(k,f=null)=>(await storage.get('unified:'+k))['unified:'+k]??f;const write=(k,v)=>storage.set({['unified:'+k]:v});const client=new BaiduClient(config,(url,options)=>fetch(url,{...options,credentials:'omit'}),async c=>write('bdconfig',c),'settings.enc.json');return syncSettings({client,pass,actor:await getActorId(),read,write});}
+async function syncCloudSettings(config,pass){const storage=getChrome().storage.local;const read=async(k,f=null)=>(await storage.get('unified:'+k))['unified:'+k]??f;const write=(k,v)=>storage.set({['unified:'+k]:v});const client=createClient(config,'settings.enc.json');return syncSettings({client,pass,actor:await getActorId(),read,write});}
 async function notifySync(kind){try{const cfg=(await getChrome().storage.local.get('unified:feishu'))['unified:feishu'];await sendFeishu(cfg,kind,'Edge 后台',nativeFeishuTransport);}catch(e){console.warn('Feishu notification failed:',e.message);}}
 export async function syncNow() {
   const chromeApi = getChrome();
@@ -112,7 +114,7 @@ export async function syncNow() {
     await setStatus({ state: 'locked', message: '请在插件设置中记住同步密码' }, true);
     throw new Error('请在插件设置中记住同步密码');
   }
-  await setStatus({state:'syncing',message:'正在检查百度网盘账号和文件版本…',startedAt:new Date().toISOString()},true);
+  await setStatus({state:'syncing',message:'正在检查 '+providerLabel(config)+' 账号和文件版本…',startedAt:new Date().toISOString()},true);
   try {
   const client=createClient(config);await client.verifyPrivateRepository();try{await syncCloudSettings(config,passphrase);}catch(e){console.warn('Settings sync failed:',e.message);}const meta=await client.stat();const before=await fingerprint();const stamp=(await chromeApi.storage.local.get(STAMP_KEY))[STAMP_KEY];const same=stamp?.identity===identity(config);if(same&&stamp.sha&&!meta)throw new Error('云端文件消失，停止同步');if(same&&stamp.sha===meta?.sha&&stamp.local===before){await setStatus({state:'success',message:'已检查，本地与云端无变化',completedAt:new Date().toISOString()},false);return {ok:true,unchanged:true};}
   await setStatus({ state: 'syncing', message: '正在合并多端书签、处理删除标记和版本冲突…', startedAt: new Date().toISOString() }, true);

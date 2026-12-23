@@ -94,7 +94,7 @@ def build(output: Path) -> tuple[Path, str]:
             subprocess.run(['node', '--check', str(file)], check=True)
         assert manager.read_bytes() == script
         readme = stage / 'INSTALL.txt'
-        readme.write_text(f'''Bookmark Sync Edge {version}\n\n解压到固定目录，在 edge://extensions 开启开发人员模式并加载包含 manifest.json 的目录。\n升级时覆盖原目录文件并点击扩展卡片“重新加载”，不要先卸载旧扩展；保持原目录与扩展 ID。\n首次使用前导出备份 Edge 原生书签。打开插件设置，填写百度网盘应用凭据并授权，设置至少八位密码并记住。\n管理器使用同一份 Stay 用户脚本，但原生书签后台与管理器仍分别通过云端同步。管理器修改上传后可在扩展弹窗点击立即同步。\n百度网盘同步为实验版本，iCloud 使用密文手动备份。\n本包为解压加载扩展，不是商店签名 CRX，不支持静默自动安装更新。\n''', encoding='utf-8')
+        readme.write_text(f'''Bookmark Sync Edge {version}\n\n解压到固定目录，在 edge://extensions 开启开发人员模式并加载包含 manifest.json 的目录。\n升级时覆盖原目录文件并点击扩展卡片“重新加载”，不要先卸载旧扩展；保持原目录与扩展 ID。\n首次使用前导出备份 Edge 原生书签。打开插件设置，选择 OneDrive 或百度网盘，完成授权并设置至少八位同步密码。\n管理器使用同一份 Stay 用户脚本，但原生书签后台与管理器仍分别通过云端同步。管理器修改上传后可在扩展弹窗点击立即同步。\nOneDrive 和百度网盘为可选同步服务；设备配对请使用旧设备生成的加密二维码。iCloud 使用密文手动备份。\n本包为解压加载扩展，不是商店签名 CRX，不支持静默自动安装更新。\n''', encoding='utf-8')
         archive = output / f'Bookmark-Sync-Edge-v{version}.zip'
         temp_archive = archive.with_suffix('.tmp')
         with zipfile.ZipFile(temp_archive, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as z:

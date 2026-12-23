@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "LuQi Bookmark Sync",
   "version": "0.6.0",
-  "description": "Encrypted Baidu Netdisk bookmark sync",
+  "description": "Encrypted OneDrive and Baidu Netdisk bookmark sync",
   "permissions": [
     "bookmarks",
     "storage",
@@ -15,7 +15,14 @@
     "https://*.pcs.baidu.com/*",
     "https://*.baidupcs.com/*",
     "https://open.feishu.cn/*",
-    "https://open.larksuite.com/*"
+    "https://open.larksuite.com/*",
+    "https://login.microsoftonline.com/*",
+    "https://graph.microsoft.com/*",
+    "https://*.1drv.com/*",
+    "https://*.onedrive.com/*",
+    "https://*.sharepoint.com/*",
+    "https://*.storage.live.com/*",
+    "https://*.microsoftpersonalcontent.com/*"
   ],
   "background": {
     "service_worker": "background/service-worker.js",
